@@ -1,0 +1,289 @@
+name: Danse Toulouse — Scraper Quotidien & Build APK
+
+on:
+  schedule:
+    - cron: '0 7,17 * * *'
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "Compiler le fichier APK Android ?"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: write
+
+jobs:
+  update-events:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests beautifulsoup4
+      - run: python scraper.py
+      - name: Sauvegarder events.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add events.json
+          git diff --staged --quiet || git commit -m "chore: mise a jour quotidienne events.json"
+          git push
+
+  build-apk:
+    needs: update-events
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.build_apk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Installer Capacitor et créer le projet Android
+        run: |
+          npm install
+          npx cap add android
+
+      - name: Ajouter WorkManager et permissions Android
+        run: |
+          echo 'dependencies { implementation "androidx.work:work-runtime:2.9.0" }' >> android/app/build.gradle
+          python3 - << 'EOF'
+          path = "android/app/src/main/AndroidManifest.xml"
+          txt = open(path).read()
+          perms = """
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+          """
+          txt = txt.replace("<application", perms + "\n    <application", 1)
+          open(path, "w").write(txt)
+          EOF
+
+      - name: Créer EventCheckWorker.java
+        run: |
+          mkdir -p android/app/src/main/java/fr/toulouse/danserecap
+          cat << 'EOF' > android/app/src/main/java/fr/toulouse/danserecap/EventCheckWorker.java
+          package fr.toulouse.danserecap;
+
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import androidx.annotation.NonNull;
+          import androidx.core.app.NotificationCompat;
+          import androidx.work.Worker;
+          import androidx.work.WorkerParameters;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Calendar;
+          import java.util.Date;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.Set;
+
+          public class EventCheckWorker extends Worker {
+              // ⚠️ REMPLACE TON_PSEUDO PAR TON PSEUDO GITHUB
+              private static final String JSON_URL = "https://raw.githubusercontent.com/TON_PSEUDO/danse-toulouse/main/events.json";
+              private static final String CHANNEL_ID = "danse_toulouse_alerts";
+              private static final String PREFS_NAME = "DanseToulousePrefs";
+
+              public EventCheckWorker(@NonNull Context context, @NonNull WorkerParameters params) {
+                  super(context, params);
+              }
+
+              @NonNull
+              @Override
+              public Result doWork() {
+                  try {
+                      URL url = new URL(JSON_URL + "?t=" + System.currentTimeMillis());
+                      HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                      conn.setConnectTimeout(15000);
+                      conn.setReadTimeout(15000);
+
+                      BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                      StringBuilder sb = new StringBuilder();
+                      String line;
+                      while ((line = reader.readLine()) != null) {
+                          sb.append(line);
+                      }
+                      reader.close();
+
+                      JSONObject root = new JSONObject(sb.toString());
+                      JSONArray events = root.getJSONArray("events");
+
+                      SharedPreferences prefs = getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                      Set<String> seenIds = new HashSet<>(prefs.getStringSet("seen_ids", new HashSet<>()));
+                      boolean isFirstRun = !prefs.contains("initialized");
+
+                      List<JSONObject> newlyAnnounced = new ArrayList<>();
+                      Set<String> updatedSeenIds = new HashSet<>(seenIds);
+
+                      for (int i = 0; i < events.length(); i++) {
+                          JSONObject ev = events.getJSONObject(i);
+                          String id = ev.optString("id", ev.optString("title"));
+                          if (!updatedSeenIds.contains(id)) {
+                              updatedSeenIds.add(id);
+                              if (!isFirstRun) {
+                                  newlyAnnounced.add(ev);
+                              }
+                          }
+                      }
+
+                      prefs.edit()
+                           .putBoolean("initialized", true)
+                           .putStringSet("seen_ids", updatedSeenIds)
+                           .apply();
+
+                      if (!newlyAnnounced.isEmpty()) {
+                          if (newlyAnnounced.size() == 1) {
+                              JSONObject ev = newlyAnnounced.get(0);
+                              String title = "🆕 Nouvel événement danse !";
+                              String body = ev.optString("title") + " (" + ev.optString("styles") + ")";
+                              sendNotification(2001, title, body);
+                          } else {
+                              String title = "🆕 " + newlyAnnounced.size() + " nouveaux événements danse !";
+                              String body = newlyAnnounced.get(0).optString("title") + " et " + (newlyAnnounced.size() - 1) + " autre(s) à Toulouse.";
+                              sendNotification(2001, title, body);
+                          }
+                      }
+
+                      Calendar cal = Calendar.getInstance();
+                      if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY && cal.get(Calendar.HOUR_OF_DAY) >= 10) {
+                          String todayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.FRANCE).format(new Date());
+                          String lastSundaySent = prefs.getString("last_sunday_sent", "");
+
+                          if (!todayKey.equals(lastSundaySent) && events.length() > 0) {
+                              StringBuilder summary = new StringBuilder();
+                              int limit = Math.min(3, events.length());
+                              for (int i = 0; i < limit; i++) {
+                                  if (i > 0) summary.append(" • ");
+                                  summary.append(events.getJSONObject(i).optString("title"));
+                              }
+                              sendNotification(
+                                  1001,
+                                  "📅 Récap Danse semaine (" + events.length() + " événements)",
+                                  summary.toString()
+                              );
+                              prefs.edit().putString("last_sunday_sent", todayKey).apply();
+                          }
+                      }
+
+                      return Result.success();
+                  } catch (Exception e) {
+                      return Result.retry();
+                  }
+              }
+
+              private void sendNotification(int id, String title, String body) {
+                  Context ctx = getApplicationContext();
+                  NotificationManager manager = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                          CHANNEL_ID,
+                          "Alertes Danse Toulouse",
+                          NotificationManager.IMPORTANCE_DEFAULT
+                      );
+                      manager.createNotificationChannel(channel);
+                  }
+
+                  Intent intent = new Intent(ctx, MainActivity.class);
+                  intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  PendingIntent pendingIntent = PendingIntent.getActivity(
+                      ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+                      .setSmallIcon(ctx.getApplicationInfo().icon)
+                      .setContentTitle(title)
+                      .setContentText(body)
+                      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                      .setContentIntent(pendingIntent)
+                      .setAutoCancel(true);
+
+                  manager.notify(id, builder.build());
+              }
+          }
+          EOF
+
+      - name: Enregistrer le Worker dans MainActivity.java
+        run: |
+          mkdir -p android/app/src/main/java/fr/toulouse/danserecap
+          cat << 'EOF' > android/app/src/main/java/fr/toulouse/danserecap/MainActivity.java
+          package fr.toulouse.danserecap;
+
+          import android.os.Bundle;
+          import androidx.work.Constraints;
+          import androidx.work.ExistingPeriodicWorkPolicy;
+          import androidx.work.NetworkType;
+          import androidx.work.OneTimeWorkRequest;
+          import androidx.work.PeriodicWorkRequest;
+          import androidx.work.WorkManager;
+          import com.getcapacitor.BridgeActivity;
+          import java.util.concurrent.TimeUnit;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  Constraints constraints = new Constraints.Builder()
+                      .setRequiredNetworkType(NetworkType.CONNECTED)
+                      .build();
+
+                  OneTimeWorkRequest initWork = new OneTimeWorkRequest.Builder(EventCheckWorker.class)
+                      .setConstraints(constraints)
+                      .build();
+                  WorkManager.getInstance(this).enqueue(initWork);
+
+                  PeriodicWorkRequest periodicWork = new PeriodicWorkRequest.Builder(
+                      EventCheckWorker.class, 6, TimeUnit.HOURS
+                  )
+                      .setConstraints(constraints)
+                      .build();
+
+                  WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                      "ToulouseDansePeriodicCheck",
+                      ExistingPeriodicWorkPolicy.KEEP,
+                      periodicWork
+                  );
+              }
+          }
+          EOF
+
+      - name: Synchroniser et compiler l'APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Publier l'APK téléchargeable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Danse-Toulouse-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
