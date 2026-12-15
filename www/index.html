@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Danse Toulouse</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #1a1d27;
+      --card-border: #2a2f3f;
+      --accent: #e63946;
+      --accent-soft: rgba(230, 57, 70, 0.15);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --tag-sbk: #f59e0b;
+      --tag-rock: #3b82f6;
+      --tag-salon: #10b981;
+      --tag-new: #ec4899;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: env(safe-area-inset-top, 16px) 16px 32px;
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0 16px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; }
+    .subtitle { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .notif-btn {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 14px 0;
+      scrollbar-width: none;
+    }
+    .filters::-webkit-scrollbar { display: none; }
+    .chip {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card.is-new { border-color: rgba(236, 72, 153, 0.55); }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .badges-left { display: flex; gap: 6px; align-items: center; }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .badge.rock { background: rgba(59,130,246,0.18); color: var(--tag-rock); }
+    .badge.salon { background: rgba(16,185,129,0.18); color: var(--tag-salon); }
+    .badge.sbk { background: rgba(245,158,11,0.18); color: var(--tag-sbk); }
+    .badge.new-tag { background: var(--tag-new); color: #fff; }
+    .card-date { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .card-title { font-size: 1.05rem; font-weight: 700; margin: 8px 0 4px; }
+    .card-loc { font-size: 0.86rem; color: var(--muted); }
+    .card-details {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--card-border);
+      font-size: 0.88rem;
+      color: #cbd5e1;
+      display: none;
+    }
+    .card.open .card-details { display: block; }
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .link-btn { color: #60a5fa; text-decoration: none; font-weight: 600; }
+    .status-bar { font-size: 0.78rem; color: var(--muted); margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>💃 Danse Toulouse</h1>
+      <div class="subtitle" id="weekLabel">Synchronisation...</div>
+    </div>
+    <button class="notif-btn" onclick="requestNotifPermission(true)">🔔 Notifs</button>
+  </header>
+
+  <div class="filters">
+    <button class="chip active" onclick="setFilter('all', this)">Tout</button>
+    <button class="chip" onclick="setFilter('new', this)">🆕 Nouveaux</button>
+    <button class="chip" onclick="setFilter('sbk', this)">SBK</button>
+    <button class="chip" onclick="setFilter('rock', this)">Rock / Jive</button>
+    <button class="chip" onclick="setFilter('salon', this)">Valse / Salon</button>
+  </div>
+
+  <div class="status-bar" id="statusBar">Chargement des événements...</div>
+  <div id="eventsContainer"></div>
+
+  <script>
+    // ⚠️ REMPLACE TON_PSEUDO PAR TON PSEUDO GITHUB (ex: baptiste31)
+    const REMOTE_JSON_URL = "https://raw.githubusercontent.com/TON_PSEUDO/danse-toulouse/main/events.json";
+
+    let allEvents = [];
+    let currentFilter = "all";
+
+    async function loadEvents() {
+      const statusBar = document.getElementById("statusBar");
+      try {
+        const res = await fetch(REMOTE_JSON_URL + "?t=" + Date.now());
+        if (!res.ok) throw new Error("Erreur réseau");
+        const data = await res.json();
+        allEvents = data.events || [];
+        const newCount = allEvents.filter(e => e.is_new).length;
+        document.getElementById("weekLabel").textContent = "MàJ : " + (data.updated_at || "Récemment");
+        statusBar.textContent = `${allEvents.length} événements (${newCount} nouveauté${newCount > 1 ? 's' : ''})`;
+      } catch (e) {
+        document.getElementById("weekLabel").textContent = "Hors-ligne";
+        statusBar.textContent = "Impossible de récupérer les données. Vérifie ta connexion Internet.";
+      }
+      renderEvents();
+    }
+
+    function setFilter(filter, btn) {
+      currentFilter = filter;
+      document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      btn.classList.add("active");
+      renderEvents();
+    }
+
+    function renderEvents() {
+      const container = document.getElementById("eventsContainer");
+      const filtered = allEvents.filter(ev => {
+        if (currentFilter === "all") return true;
+        if (currentFilter === "new") return Boolean(ev.is_new);
+        return (ev.category || "").toLowerCase().includes(currentFilter);
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="card"><p style="color:var(--muted)">Aucun événement pour ce filtre.</p></div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(ev => `
+        <div class="card ${ev.is_new ? 'is-new' : ''}" onclick="this.classList.toggle('open')">
+          <div class="card-header">
+            <div class="badges-left">
+              ${ev.is_new ? '<span class="badge new-tag">Nouveau</span>' : ''}
+              <span class="badge ${ev.category || ''}">${ev.styles || 'Danse'}</span>
+            </div>
+            <span class="card-date">${ev.date || 'Cette semaine'}</span>
+          </div>
+          <div class="card-title">${ev.title}</div>
+          <div class="card-loc">📍 ${ev.location || 'Toulouse'}</div>
+          <div class="card-details">
+            <p>${ev.details || 'Pas de détails supplémentaires.'}</p>
+            ${ev.price ? `<p style="margin-top:6px;"><strong>💶 Tarif :</strong> ${ev.price}</p>` : ''}
+            ${ev.url ? `<p style="margin-top:8px;"><a class="link-btn" href="${ev.url}" target="_blank" onclick="event.stopPropagation()">Voir l'annonce complète ↗</a></p>` : ''}
+          </div>
+          <div class="card-footer">
+            <span>${ev.source || 'Agenda'}</span>
+            <span>Appuyer pour détails ▾</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function requestNotifPermission(manualClick = false) {
+      try {
+        const { LocalNotifications } = window.Capacitor.Plugins;
+        const perm = await LocalNotifications.requestPermissions();
+        if (perm.display === "granted" && manualClick) {
+          alert("Notifications activées ! Tu recevras le récap chaque dimanche matin et une alerte dès qu'un nouvel événement sort en semaine.");
+        } else if (perm.display !== "granted" && manualClick) {
+          alert("Active les notifications dans les paramètres Android de l'application.");
+        }
+      } catch (err) {
+        console.log("Mode navigateur web", err);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      loadEvents();
+      requestNotifPermission(false);
+    });
+  </script>
+</body>
+</html>
