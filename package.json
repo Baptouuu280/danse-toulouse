@@ -1,0 +1,14 @@
+{
+  "name": "toulouse-danse-recap",
+  "version": "1.0.0",
+  "description": "Récap hebdo des soirées danse à Toulouse",
+  "scripts": {
+    "build": "echo 'Static build ready'"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/local-notifications": "^6.1.1"
+  }
+}
