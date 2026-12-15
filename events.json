@@ -1,17 +1,34 @@
 {
-  "updated_at": "Initialisation",
+  "updated_at": "15/12/2026 à 22:38",
   "events": [
     {
-      "id": "init-puerto",
       "title": "Soirée SBK / Latino — Puerto Habana",
       "category": "sbk",
       "styles": "Salsa • Bachata • Kizomba",
       "date": "Jeudi • 21h30",
       "location": "Puerto Habana, Port Saint-Étienne, Toulouse",
       "price": "Selon soirée",
-      "details": "Soirée hebdomadaire latino/SBK au cœur de Toulouse.",
+      "details": "Soirée latino hebdomadaire. Vérifier le thème du jeudi sur leurs réseaux.",
       "source": "Récurrent Toulouse",
       "url": "https://www.rdvdanse.com/agenda-danse-31-haute-garonne.html",
+      "is_recurring": true,
+      "id": "edf929dffda8",
+      "first_seen": "2026-01-01T00:00:00",
+      "is_new": false
+    },
+    {
+      "title": "Soirée Multi-Danses — King Louis Club",
+      "category": "rock",
+      "styles": "Rock • Jive • Salon • SBK",
+      "date": "Vendredi & Samedi • 21h30",
+      "location": "La Salvetat-Saint-Gilles",
+      "price": "Voir programme",
+      "details": "Soirées multi-salles (Rock/Salon et SBK selon programmation).",
+      "source": "Récurrent Toulouse",
+      "url": "https://www.rdvdanse.com/agenda-danse-31-haute-garonne.html",
+      "is_recurring": true,
+      "id": "ae6dde867694",
+      "first_seen": "2026-01-01T00:00:00",
       "is_new": false
     }
   ]
