@@ -1,0 +1,18 @@
+{
+  "updated_at": "Initialisation",
+  "events": [
+    {
+      "id": "init-puerto",
+      "title": "Soirée SBK / Latino — Puerto Habana",
+      "category": "sbk",
+      "styles": "Salsa • Bachata • Kizomba",
+      "date": "Jeudi • 21h30",
+      "location": "Puerto Habana, Port Saint-Étienne, Toulouse",
+      "price": "Selon soirée",
+      "details": "Soirée hebdomadaire latino/SBK au cœur de Toulouse.",
+      "source": "Récurrent Toulouse",
+      "url": "https://www.rdvdanse.com/agenda-danse-31-haute-garonne.html",
+      "is_new": false
+    }
+  ]
+}
